@@ -1,0 +1,23 @@
+/* Nav bar */
+.navbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 32px;
+  background: var(--ink);
+  border-bottom: 2px solid var(--gold);
+}
+.brand { font: 400 1.5rem var(--serif); color: #fff; }
+.navbar button { background: var(--gold); border-color: var(--gold); color: var(--ink); }
+
+/* Main area */
+.note-taker-main { max-width: 1120px; margin: 0 auto; padding: 40px 24px; }
+.empty { color: var(--muted); text-align: center; padding: 48px 0; }
+
+@media (max-width: 700px) {
+  .navbar { padding: 12px 16px; }
+  .note-taker-main { padding: 20px 16px; }
+}
