@@ -82,6 +82,7 @@ def redirect_url(short_code: str, db: Session = Depends(get_db)):
         .where(Links.id == result.id)
         .values(count=Links.count + 1)
     )
+    #result.count += 1
 
     db.commit()
 

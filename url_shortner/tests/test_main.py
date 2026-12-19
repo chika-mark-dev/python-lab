@@ -1,17 +1,16 @@
 from fastapi.testclient import TestClient
 from datetime import datetime, timedelta, timezone
 from models import Links
-from database import get_db
+from concurrent.futures import ThreadPoolExecutor
 from main import app
 
 client = TestClient(app)
 
     
-def test_health_checK():
+def test_health_check(client):
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"Status": "Ok"}
-    
     
 #Test with expires at
 def test_create_link(client):
@@ -51,6 +50,8 @@ def test_duplicate_url(client):
     assert len(data2["short_code"]) == 7
     assert data1["url"] == data2["url"]
     assert data1["short_code"] != data2["short_code"]
+    assert response1.status_code == 201
+    assert response2.status_code == 201
     
 def test_redirect(client):
     response1 = client.post(
@@ -149,4 +150,68 @@ def test_collision_retry_gives_up(client, monkeypatch):
     assert second_response.status_code == 503
 
 def test_collision_retry_recovers(client, monkeypatch):
-    pass
+    codes = iter(["AAAAAAA", "AAAAAAA", "BBBBBBB"])
+    def fake_generator():
+        return next(codes)
+    monkeypatch.setattr("main.generate_short_code", fake_generator)
+    first_response = client.post(
+        "/links",
+        json={"url": "https://www.python.org/"}
+    )
+    assert first_response.status_code == 201
+    assert first_response.json()["short_code"] == "AAAAAAA"
+    
+    second_response = client.post(
+        "/links",
+        json={"url": "https://www.google.com/"}
+    )
+    assert second_response.status_code == 201
+    assert second_response.json()["short_code"] == "BBBBBBB"
+    
+def test_100_concurrent_clicks(concurrency_client):
+    create_response = concurrency_client.post(
+        "/links",
+        json={"url": "https://www.python.org/"}
+    )
+    assert create_response.status_code == 201
+    short_code = create_response.json()["short_code"]
+    with ThreadPoolExecutor(max_workers=10) as executor:
+        responses = list(
+            executor.map(
+                lambda _: concurrency_client.get(
+                    f"/{short_code}",
+                    follow_redirects=False
+                ),
+                range(100)
+            )
+        )
+    assert len(responses) == 100
+    for response in responses:
+        assert response.status_code == 302
+    
+    stats_response = concurrency_client.get(
+        f"/links/{short_code}/stats"
+    )
+    assert stats_response.status_code == 200
+    assert stats_response.json()["count"] == 100
+    
+def test_expiry_days_boundary(client):
+    valid_response = client.post(
+        "/links",
+        json={
+            "url": "https://www.python.org/",
+            "expires_in_days": 3650
+        }
+    )
+
+    assert valid_response.status_code == 201
+
+    invalid_response = client.post(
+        "/links",
+        json={
+            "url": "https://www.google.com/",
+            "expires_in_days": 3651
+        }
+    )
+
+    assert invalid_response.status_code == 422
