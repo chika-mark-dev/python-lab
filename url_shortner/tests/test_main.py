@@ -1,0 +1,152 @@
+from fastapi.testclient import TestClient
+from datetime import datetime, timedelta, timezone
+from models import Links
+from database import get_db
+from main import app
+
+client = TestClient(app)
+
+    
+def test_health_checK():
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.json() == {"Status": "Ok"}
+    
+    
+#Test with expires at
+def test_create_link(client):
+    response = client.post(
+        "/links",
+        json={
+            "url": "https://www.python.org/",
+            "expires_in_days": 5
+        }
+    )
+
+    assert response.status_code == 201
+    data = response.json()
+    assert data["url"] == "https://www.python.org/"
+    assert len(data["short_code"]) == 7
+    assert data["count"] == 0
+    assert data["expires_at"] is not None
+    
+def test_duplicate_url(client):
+    response1 = client.post(
+        "/links", 
+        json={
+            "url": "https://github.com/chika-mark-dev",
+            "expires_in_days": 4
+        }
+    )
+    response2 = client.post(
+        "/links",
+        json={
+            "url": "https://github.com/chika-mark-dev",
+            "expires_in_days": 4
+        }
+    )
+    data1 = response1.json()
+    data2 = response2.json()
+    assert len(data1["short_code"]) == 7
+    assert len(data2["short_code"]) == 7
+    assert data1["url"] == data2["url"]
+    assert data1["short_code"] != data2["short_code"]
+    
+def test_redirect(client):
+    response1 = client.post(
+        "/links",
+        json={
+            "url": "https://github.com/chika-mark-dev",
+            "expires_in_days": 4
+        }
+    )
+    data = response1.json()
+    assert response1.status_code == 201
+    short_code = data["short_code"]
+    
+    redirect_response = client.get(
+        f"/{short_code}",
+        follow_redirects=False
+    )
+    assert redirect_response.status_code == 302
+    assert redirect_response.headers["location"]=="https://github.com/chika-mark-dev"
+    
+    stas_response = client.get(
+        f"/links/{short_code}/stats",
+    )
+    assert stas_response.status_code == 200
+    assert stas_response.json()["count"] == 1
+    
+def test_expired_link(client, db_session):
+    expired_time = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=1)
+    expired_link = Links(
+        url="https://www.python.org/",
+        short_code="expired1",
+        count=0,
+        expires_at=expired_time
+    )
+
+    db_session.add(expired_link)
+    db_session.commit()
+    response = client.get("/expired1", follow_redirects=False)
+    assert response.status_code == 410
+    
+    stats_response = client.get("/links/expired1/stats")
+    assert stats_response.status_code == 200
+    assert stats_response.json()["count"] == 0
+    
+def test_unknown_code_redirect(client):
+    response = client.get("/nope123", follow_redirects=False)
+
+    assert response.status_code == 404
+    
+def test_unknown_code_stats(client):
+    response = client.get("/links/nope123/stats")
+
+    assert response.status_code == 404
+
+def test_invalid_url(client):
+    invalid_urls =[
+        "ftp://x.com",
+        "javascript:alert(1)",
+        "https://" + "a" * 3000
+    ]
+    for url in invalid_urls:
+        response = client.post(
+            "/links",
+            json={
+                "url":url
+            }
+        )
+        assert response.status_code == 422
+
+def test_invalid_expiry(client):
+    invalid_values = [0, -1, 10_000_000]
+    
+    for days in invalid_values:
+        response = client.post(
+            "/links",
+            json={
+                "url": "https://www.python.org/",
+                "expires_in_days": days
+            }
+        )
+        assert response.status_code == 422
+        
+def test_collision_retry_gives_up(client, monkeypatch):
+    def fake_generator():
+        return "AAAAAAA"
+    monkeypatch.setattr("main.generate_short_code", fake_generator)
+    first_response = client.post(
+        "/links",
+        json={"url": "https://www.python.org/"}
+    )
+    assert first_response.status_code == 201    
+    second_response = client.post(
+        "/links",
+        json={"url": "https://www.google.com/"}
+    )
+    assert second_response.status_code == 503
+
+def test_collision_retry_recovers(client, monkeypatch):
+    pass
