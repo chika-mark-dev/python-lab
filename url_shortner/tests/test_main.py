@@ -1,12 +1,11 @@
 from fastapi.testclient import TestClient
 from datetime import datetime, timedelta, timezone
-from models import Links
+from app.models.links import Links
 from concurrent.futures import ThreadPoolExecutor
 from main import app
-
 client = TestClient(app)
+from app.core.config import BASE_URL
 
-    
 def test_health_check(client):
     response = client.get("/health")
     assert response.status_code == 200
@@ -137,7 +136,7 @@ def test_invalid_expiry(client):
 def test_collision_retry_gives_up(client, monkeypatch):
     def fake_generator():
         return "AAAAAAA"
-    monkeypatch.setattr("main.generate_short_code", fake_generator)
+    monkeypatch.setattr("app.services.link_services.generate_short_code", fake_generator)
     first_response = client.post(
         "/links",
         json={"url": "https://www.python.org/"}
@@ -153,7 +152,7 @@ def test_collision_retry_recovers(client, monkeypatch):
     codes = iter(["AAAAAAA", "AAAAAAA", "BBBBBBB"])
     def fake_generator():
         return next(codes)
-    monkeypatch.setattr("main.generate_short_code", fake_generator)
+    monkeypatch.setattr("app.services.link_services.generate_short_code", fake_generator)
     first_response = client.post(
         "/links",
         json={"url": "https://www.python.org/"}
@@ -215,3 +214,14 @@ def test_expiry_days_boundary(client):
     )
 
     assert invalid_response.status_code == 422
+    
+def test_for_short_url(client):
+    response = client.post(
+        "/links",
+        json={
+            "url":"https://www.python.org/"
+        }
+    )
+    assert response.json()["short_url"] is not None
+    data = response.json()
+    data["short_url"] == f"{BASE_URL}/{data["short_code"]}"
