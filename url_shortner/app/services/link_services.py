@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from fastapi import HTTPException
+from app.exceptions.links import LinkCreationError, LinkExpiredError, LinkNotFoundError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy import select, update
@@ -22,6 +22,7 @@ def create_link(link:LinksIn, db:Session):
         new_link = Links(
             url=str(link.url),
             short_code= generate_short_code(),
+            user_id=link.user_id,
             expires_at=expires_at
         )
         db.add(new_link)
@@ -32,9 +33,8 @@ def create_link(link:LinksIn, db:Session):
             continue
         db.refresh(new_link)
         return new_link
-    raise HTTPException(
-            status_code=503,
-            detail="Could not create a link, please try again",
+    raise LinkCreationError(
+            "Could not create a link, please try again",
         )
     
 def redirect(short_code:str, db:Session):
@@ -42,15 +42,13 @@ def redirect(short_code:str, db:Session):
         select(Links).where(Links.short_code == short_code)
     )
     if result is None:
-        raise HTTPException(
-            status_code=404,
-            detail="Short URL not found"
+        raise LinkNotFoundError(
+            "Short URL not found"
         )
     if result.expires_at is not None:
         if result.expires_at <= utc_now():
-            raise HTTPException(
-                status_code=410,
-                detail="Short URL expired"
+            raise LinkExpiredError(
+                "Short URL expired"
             )
     
     db.execute(
@@ -70,5 +68,5 @@ def redirect(short_code:str, db:Session):
 def short_code_stats_service(short_code:str, db:Session):
     response = db.scalar(select(Links).where(Links.short_code==short_code))
     if response is None:
-        raise HTTPException(status_code=404, detail="short code not found")
+        raise LinkNotFoundError("short code not found")
     return response

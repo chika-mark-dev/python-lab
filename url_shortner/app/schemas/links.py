@@ -7,6 +7,7 @@ class LinksIn(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     url: HttpUrl = Field(max_length=2048)
+    user_id: str = Field(max_length=254)
     expires_in_days:int | None = Field(default=None, gt=0, le=3650)
 
 class LinksOut(BaseModel):

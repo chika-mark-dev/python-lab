@@ -17,7 +17,8 @@ def test_create_link(client):
         "/links",
         json={
             "url": "https://www.python.org/",
-            "expires_in_days": 5
+            "expires_in_days": 5,
+            "user_id": "b10e48fb-135c-4ecb-bf38-2abbab846ad3"
         }
     )
 
@@ -33,14 +34,16 @@ def test_duplicate_url(client):
         "/links", 
         json={
             "url": "https://github.com/chika-mark-dev",
-            "expires_in_days": 4
+            "expires_in_days": 4,
+            "user_id": "b10e48fb-135c-4ecb-bf38-2abbab846ad3"
         }
     )
     response2 = client.post(
         "/links",
         json={
             "url": "https://github.com/chika-mark-dev",
-            "expires_in_days": 4
+            "expires_in_days": 4,
+            "user_id": "b10e48fb-135c-4ecb-bf38-2abbab846ad3"
         }
     )
     data1 = response1.json()
@@ -57,7 +60,8 @@ def test_redirect(client):
         "/links",
         json={
             "url": "https://github.com/chika-mark-dev",
-            "expires_in_days": 4
+            "expires_in_days": 4,
+            "user_id":"b10e48fb-135c-4ecb-bf38-2abbab846ad3"
         }
     )
     data = response1.json()
@@ -83,7 +87,8 @@ def test_expired_link(client, db_session):
         url="https://www.python.org/",
         short_code="expired1",
         count=0,
-        expires_at=expired_time
+        expires_at=expired_time,
+        user_id="b10e48fb-135c-4ecb-bf38-2abbab846ad3"
     )
 
     db_session.add(expired_link)
@@ -128,7 +133,8 @@ def test_invalid_expiry(client):
             "/links",
             json={
                 "url": "https://www.python.org/",
-                "expires_in_days": days
+                "expires_in_days": days,
+                "user_id":"b10e48fb-135c-4ecb-bf38-2abbab846ad3"
             }
         )
         assert response.status_code == 422
@@ -139,12 +145,12 @@ def test_collision_retry_gives_up(client, monkeypatch):
     monkeypatch.setattr("app.services.link_services.generate_short_code", fake_generator)
     first_response = client.post(
         "/links",
-        json={"url": "https://www.python.org/"}
+        json={"url": "https://www.python.org/", "user_id": "b10e48fb-135c-4ecb-bf38-2abbab846ad3"}
     )
     assert first_response.status_code == 201    
     second_response = client.post(
         "/links",
-        json={"url": "https://www.google.com/"}
+        json={"url": "https://www.google.com/", "user_id":"b10e48fb-135c-4ecb-bf38-2abbab846ad3"}
     )
     assert second_response.status_code == 503
 
@@ -155,14 +161,14 @@ def test_collision_retry_recovers(client, monkeypatch):
     monkeypatch.setattr("app.services.link_services.generate_short_code", fake_generator)
     first_response = client.post(
         "/links",
-        json={"url": "https://www.python.org/"}
+        json={"url": "https://www.python.org/", "user_id":"b10e48fb-135c-4ecb-bf38-2abbab846ad3"}
     )
     assert first_response.status_code == 201
     assert first_response.json()["short_code"] == "AAAAAAA"
     
     second_response = client.post(
         "/links",
-        json={"url": "https://www.google.com/"}
+        json={"url": "https://www.google.com/", "user_id": "b10e48fb-135c-4ecb-bf38-2abbab846ad3"}
     )
     assert second_response.status_code == 201
     assert second_response.json()["short_code"] == "BBBBBBB"
@@ -170,7 +176,7 @@ def test_collision_retry_recovers(client, monkeypatch):
 def test_100_concurrent_clicks(concurrency_client):
     create_response = concurrency_client.post(
         "/links",
-        json={"url": "https://www.python.org/"}
+        json={"url": "https://www.python.org/", "user_id":"b10e48fb-135c-4ecb-bf38-2abbab846ad3"}
     )
     assert create_response.status_code == 201
     short_code = create_response.json()["short_code"]
@@ -199,7 +205,8 @@ def test_expiry_days_boundary(client):
         "/links",
         json={
             "url": "https://www.python.org/",
-            "expires_in_days": 3650
+            "expires_in_days": 3650,
+            "user_id": "b10e48fb-135c-4ecb-bf38-2abbab846ad3"
         }
     )
 
@@ -209,7 +216,8 @@ def test_expiry_days_boundary(client):
         "/links",
         json={
             "url": "https://www.google.com/",
-            "expires_in_days": 3651
+            "expires_in_days": 3651,
+            "user_id": "b10e48fb-135c-4ecb-bf38-2abbab846ad3"
         }
     )
 
@@ -219,9 +227,16 @@ def test_for_short_url(client):
     response = client.post(
         "/links",
         json={
-            "url":"https://www.python.org/"
+            "url":"https://www.python.org/",
+            "user_id": "b10e48fb-135c-4ecb-bf38-2abbab846ad3"
         }
     )
     assert response.json()["short_url"] is not None
     data = response.json()
     data["short_url"] == f"{BASE_URL}/{data["short_code"]}"
+    
+def test_redirect_nonexistent_short_code(client):
+    response = client.get("/does-not-exist")
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Short URL not found"
