@@ -8,6 +8,7 @@ from app.core.time import utc_now
 
 if TYPE_CHECKING:
     from app.models.links import Links
+    from app.models.refresh_tokens import RefreshToken
 
 class Users(Base):
     __tablename__ = "users"
@@ -17,3 +18,8 @@ class Users(Base):
     password_hash:Mapped[str] = mapped_column(String, nullable=False)
     links: Mapped[list["Links"]] = relationship(back_populates="owner")
     created_at:Mapped[datetime] = mapped_column(DateTime(), default=utc_now, nullable=False)
+    refresh_tokens: Mapped[list["RefreshToken"]] = relationship(
+    "RefreshToken",
+    back_populates="user",
+    cascade="all, delete-orphan"
+)
